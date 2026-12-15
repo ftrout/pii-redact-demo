@@ -4,6 +4,48 @@ A small fine-tuned model finds and redacts personal data in text, and runs from 
 
 The model is `microsoft/deberta-v3-base`, fine-tuned for token classification. DeBERTa-v3-base was chosen because published token-classification and PII results are stronger than ModernBERT-base on this kind of labeling task. ModernBERT's main advantage is speed and long context, which this demo does not need.
 
+## Quick start
+
+Create the virtual environment and install the pinned dependencies (the same steps as Setup):
+
+```bash
+python3 -m venv --without-pip .venv
+curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
+.venv/bin/python /tmp/get-pip.py
+.venv/bin/python -m pip install torch==2.13.0+cu130 --index-url https://download.pytorch.org/whl/cu130
+.venv/bin/python -m pip install -r requirements.txt
+```
+
+The fastest way to see redaction is the regex redactor, which uses only the Python standard library. It needs no GPU, no trained model, no dataset, and none of the packages above:
+
+```bash
+python3 -m pii_demo.regex_redactor
+```
+
+It prints the spans it finds in a built-in sample sentence, then the redacted text with class tags.
+
+To score the regex redactor on the 25 committed hard cases (`data/hard_cases.jsonl`), which needs no ai4privacy download:
+
+```bash
+PYTHONPATH=. python3 scripts/evaluate.py --split data/hard_cases.jsonl --redactor regex --out /tmp/baseline_hard.json
+```
+
+The tests also run without the dataset or the saved model; they need the installed dependencies, and the two tests that load `models/pii-deberta` are skipped when it is absent:
+
+```bash
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_redaction.py -v
+```
+
+The fine-tuned model and the Gradio demo need the saved model in `models/pii-deberta`, which is not in this repository. You get it by training (see Reproduce), which needs the ai4privacy data. That dataset is built locally under its own license and is not included (see License). The Gradio app loads the model on the first request, and without it every output panel shows a model-load error, including the regex panel.
+
+## Requirements
+
+- Python 3.14. `requirements.txt` pins the PyTorch CUDA 13.0 wheel for Python 3.14.
+- A virtual environment at `.venv`. Do not install packages into the system Python (see Setup).
+- An NVIDIA GPU with CUDA 13 for training and model evaluation. The recorded runs used an RTX 4090. `scripts/train.py` stops if CUDA is not available.
+- The regex-only path in Quick start needs none of these beyond a Python 3 interpreter.
+- The model redactor uses the GPU when CUDA is available and falls back to the CPU when it is not (`pii_demo/model_redactor.py`).
+
 ## License
 
 The code in this repository is released under the MIT License. See [LICENSE](LICENSE).
@@ -107,12 +149,7 @@ curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
 
 ## Reproduce
 
-These steps assume the setup above and need the dataset download and, for training and model evaluation, the RTX 4090. `tests/test_redaction.py` checks span offsets, window coverage, merging, and regex behavior without the ai4privacy download. Run it with pytest or with unittest:
-
-```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_redaction.py -v
-PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v
-```
+These steps assume the setup above and need the dataset download and, for training and model evaluation, the RTX 4090. `tests/test_redaction.py` checks span offsets, window coverage, merging, and regex behavior without the ai4privacy download or the saved model. Run the tests as shown in Quick start, or with unittest: `PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v`.
 
 GitHub Actions runs a gitleaks secret scan on every pull request and on every push to `master` (`.github/workflows/gitleaks.yml`).
 
@@ -156,11 +193,6 @@ Each evaluation also writes a `.misses.json` file next to its output, listing ev
 ## Inference
 
 The model reads long text in overlapping windows of 384 tokens, so the end of a long paste is still scored. Predicted spans that cut through a word are widened to the word boundary. The combined redactor keeps the model spans and adds high-precision regex matches for email addresses, card numbers that pass the Luhn check, and identifiers written as `###-##-####`. Overlapping spans are merged, and the redacted text replaces each kept span with its class tag.
-
-```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_redaction.py -v
-PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v
-```
 
 ## Demo
 
