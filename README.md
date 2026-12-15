@@ -141,7 +141,7 @@ curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
 
 ## Reproduce
 
-These steps assume the setup above and need the dataset download and, for training and model evaluation, the RTX 4090. `tests/test_redaction.py` checks span offsets, window coverage, merging, and regex behavior without the ai4privacy download or the saved model. Run the tests as shown in Quick start, or with unittest: `PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v`.
+These steps assume the setup above and need the dataset download. Training needs an NVIDIA GPU with CUDA 13 (the recorded runs used an RTX 4090). Model evaluation can run on CPU, more slowly. `tests/test_redaction.py` checks span offsets, window coverage, merging, and regex behavior without the ai4privacy download or the saved model. Run the tests as shown in Quick start, or with unittest: `PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v`.
 
 GitHub Actions runs a gitleaks secret scan on every pull request and on every push to `master` (`.github/workflows/gitleaks.yml`).
 
