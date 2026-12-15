@@ -54,7 +54,7 @@ tmux new-session -d -s pii-train 'cd ~/pii-redact-demo && .venv/bin/python scrip
 
 ## Status
 
-- Virtual environment is at `.venv`. PyTorch 2.11.0+cu128 sees the RTX 4090.
+- Virtual environment is at `.venv`. PyTorch 2.13.0+cu130 sees the RTX 4090.
 - Data splits are in `data/`. Validation and test are ai4privacy English only.
 - Hard cases were committed in `9f31ba7` before training. SHA-256 of `data/hard_cases.jsonl` is `dd4a56c39311bf22a82a7708543ad526213569a5ff56aaff0e03f48dc22381f8`. Do not edit that file.
 - Regex baseline test recall is 0.3334. Hard-case recall is 0.7500.
