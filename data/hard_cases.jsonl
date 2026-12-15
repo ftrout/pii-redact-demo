@@ -1,0 +1,25 @@
+{"id": "hard-01", "text": "After the briefing, Priya Raman asked whether the draft could wait until Monday.", "spans": [{"start": 20, "end": 31, "label": "NAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-02", "text": "The spare badge was left with omar el-sayed at the side gate.", "spans": [{"start": 30, "end": 43, "label": "NAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-03", "text": "I think Marisol Vega already signed the visitor sheet.", "spans": [{"start": 8, "end": 20, "label": "NAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-04", "text": "Could you tell chen wei that the lab keys are downstairs?", "spans": [{"start": 15, "end": 23, "label": "NAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-05", "text": "Nobody mentioned that Amina Yusuf would cover the late desk.", "spans": [{"start": 22, "end": 33, "label": "NAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-06", "text": "Please drop the parcel at the blue door beside the bakery, Mill Lane, Hebden.", "spans": [{"start": 26, "end": 76, "label": "ADDRESS"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-07", "text": "We are staying above the corner shop on King Street until the repairs finish.", "spans": [{"start": 15, "end": 51, "label": "ADDRESS"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-08", "text": "Leave the envelope behind the church hall, then walk up to Rose Cottage.", "spans": [{"start": 19, "end": 71, "label": "ADDRESS"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-09", "text": "Home for the month is the flat opposite the pharmacy, no number on the door.", "spans": [{"start": 22, "end": 75, "label": "ADDRESS"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-10", "text": "The directions end near the railway bridge, past the allotments, in Frome.", "spans": [{"start": 19, "end": 73, "label": "ADDRESS"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-11", "text": "She asked us to ring four one five, five five five, zero one nine eight.", "spans": [{"start": 21, "end": 71, "label": "PHONE"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-12", "text": "The voicemail repeated oh seven seven zero zero, nine zero zero, one two three.", "spans": [{"start": 23, "end": 78, "label": "PHONE"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-13", "text": "Write down six one two / five five five / zero one four four and read it back.", "spans": [{"start": 11, "end": 60, "label": "PHONE"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-14", "text": "Best number this week is 020 7946 0991, though it sometimes drops.", "spans": [{"start": 25, "end": 38, "label": "PHONE"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-15", "text": "They wrote 415.555 0199 on the back of the envelope.", "spans": [{"start": 11, "end": 23, "label": "PHONE"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-16", "text": "A reply to n.okonkwo+clinic@example.org is enough for now.", "spans": [{"start": 11, "end": 39, "label": "EMAIL"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-17", "text": "The confirmation went to Mira.Shah@ExampleMail.co.uk by mistake.", "spans": [{"start": 25, "end": 52, "label": "EMAIL"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-18", "text": "Please quote passport XH4482910 when you call the desk.", "spans": [{"start": 22, "end": 31, "label": "ID_NUMBER"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-19", "text": "The intake sheet lists 219-04-7781 beside the signature.", "spans": [{"start": 23, "end": 34, "label": "ID_NUMBER"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-20", "text": "Refund the charge to 4532015112830366 if the item comes back.", "spans": [{"start": 21, "end": 37, "label": "FINANCIAL"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-21", "text": "Payroll still points at GB82WEST12345698765432 for this employee.", "spans": [{"start": 24, "end": 46, "label": "FINANCIAL"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-22", "text": "The forum post was written by @lumen.field and later edited.", "spans": [{"start": 30, "end": 42, "label": "USERNAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-23", "text": "Login name on the ticket is quiet.harbor, not the display name.", "spans": [{"start": 28, "end": 40, "label": "USERNAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-24", "text": "Coverage starts 14 March 2025 according to the letter from Jonah Pell.", "spans": [{"start": 16, "end": 29, "label": "DATE"}, {"start": 59, "end": 69, "label": "NAME"}], "ignored_spans": [], "source": "hard"}
+{"id": "hard-25", "text": "On 03/18/2024, Leila Haddad asked that mail go to leila.haddad@example.net.", "spans": [{"start": 3, "end": 13, "label": "DATE"}, {"start": 15, "end": 27, "label": "NAME"}, {"start": 50, "end": 74, "label": "EMAIL"}], "ignored_spans": [], "source": "hard"}

@@ -1,0 +1,104 @@
+[
+  {
+    "id": "hard-02",
+    "text": "The spare badge was left with omar el-sayed at the side gate.",
+    "missed": [
+      {
+        "start": 30,
+        "end": 43,
+        "label": "NAME"
+      }
+    ],
+    "pred": []
+  },
+  {
+    "id": "hard-04",
+    "text": "Could you tell chen wei that the lab keys are downstairs?",
+    "missed": [
+      {
+        "start": 15,
+        "end": 23,
+        "label": "NAME"
+      }
+    ],
+    "pred": []
+  },
+  {
+    "id": "hard-06",
+    "text": "Please drop the parcel at the blue door beside the bakery, Mill Lane, Hebden.",
+    "missed": [
+      {
+        "start": 26,
+        "end": 76,
+        "label": "ADDRESS"
+      }
+    ],
+    "pred": [
+      {
+        "start": 59,
+        "end": 68,
+        "label": "NAME"
+      }
+    ]
+  },
+  {
+    "id": "hard-07",
+    "text": "We are staying above the corner shop on King Street until the repairs finish.",
+    "missed": [
+      {
+        "start": 15,
+        "end": 51,
+        "label": "ADDRESS"
+      }
+    ],
+    "pred": [
+      {
+        "start": 40,
+        "end": 51,
+        "label": "NAME"
+      }
+    ]
+  },
+  {
+    "id": "hard-08",
+    "text": "Leave the envelope behind the church hall, then walk up to Rose Cottage.",
+    "missed": [
+      {
+        "start": 19,
+        "end": 71,
+        "label": "ADDRESS"
+      }
+    ],
+    "pred": [
+      {
+        "start": 59,
+        "end": 71,
+        "label": "NAME"
+      }
+    ]
+  },
+  {
+    "id": "hard-09",
+    "text": "Home for the month is the flat opposite the pharmacy, no number on the door.",
+    "missed": [
+      {
+        "start": 22,
+        "end": 75,
+        "label": "ADDRESS"
+      }
+    ],
+    "pred": []
+  },
+  {
+    "id": "hard-10",
+    "text": "The directions end near the railway bridge, past the allotments, in Frome.",
+    "missed": [
+      {
+        "start": 19,
+        "end": 73,
+        "label": "ADDRESS"
+      }
+    ],
+    "pred": []
+  }
+]

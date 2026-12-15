@@ -1,0 +1,189 @@
+{
+  "examples": 1000,
+  "match": "cover_or_iou_0.5",
+  "headline_recall": 0.9329,
+  "micro": {
+    "precision": 0.8657,
+    "recall": 0.9329,
+    "f1": 0.898,
+    "tp": 5104,
+    "fp": 792,
+    "fn": 367,
+    "support": 5471
+  },
+  "macro": {
+    "precision": 0.8508,
+    "recall": 0.9134,
+    "f1": 0.8794
+  },
+  "per_class": {
+    "NAME": {
+      "precision": 0.7849,
+      "recall": 0.9021,
+      "f1": 0.8395,
+      "tp": 719,
+      "fp": 197,
+      "fn": 78,
+      "support": 797
+    },
+    "EMAIL": {
+      "precision": 0.8608,
+      "recall": 0.9967,
+      "f1": 0.9238,
+      "tp": 303,
+      "fp": 49,
+      "fn": 1,
+      "support": 304
+    },
+    "PHONE": {
+      "precision": 0.7978,
+      "recall": 0.9064,
+      "f1": 0.8486,
+      "tp": 213,
+      "fp": 54,
+      "fn": 22,
+      "support": 235
+    },
+    "ADDRESS": {
+      "precision": 0.8735,
+      "recall": 0.9493,
+      "f1": 0.9098,
+      "tp": 1478,
+      "fp": 214,
+      "fn": 79,
+      "support": 1557
+    },
+    "DATE": {
+      "precision": 0.9115,
+      "recall": 0.9591,
+      "f1": 0.9347,
+      "tp": 937,
+      "fp": 91,
+      "fn": 40,
+      "support": 977
+    },
+    "ID_NUMBER": {
+      "precision": 0.8968,
+      "recall": 0.9492,
+      "f1": 0.9223,
+      "tp": 1234,
+      "fp": 142,
+      "fn": 66,
+      "support": 1300
+    },
+    "FINANCIAL": {
+      "precision": 0.0,
+      "recall": 0.0,
+      "f1": 0.0,
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "support": 0
+    },
+    "USERNAME": {
+      "precision": 0.8302,
+      "recall": 0.7309,
+      "f1": 0.7774,
+      "tp": 220,
+      "fp": 45,
+      "fn": 81,
+      "support": 301
+    }
+  },
+  "exact": {
+    "examples": 1000,
+    "match": "exact",
+    "headline_recall": 0.8991,
+    "micro": {
+      "precision": 0.8343,
+      "recall": 0.8991,
+      "f1": 0.8655,
+      "tp": 4919,
+      "fp": 977,
+      "fn": 552,
+      "support": 5471
+    },
+    "macro": {
+      "precision": 0.8018,
+      "recall": 0.8654,
+      "f1": 0.8311
+    },
+    "per_class": {
+      "NAME": {
+        "precision": 0.7587,
+        "recall": 0.872,
+        "f1": 0.8114,
+        "tp": 695,
+        "fp": 221,
+        "fn": 102,
+        "support": 797
+      },
+      "EMAIL": {
+        "precision": 0.8466,
+        "recall": 0.9803,
+        "f1": 0.9085,
+        "tp": 298,
+        "fp": 54,
+        "fn": 6,
+        "support": 304
+      },
+      "PHONE": {
+        "precision": 0.7566,
+        "recall": 0.8596,
+        "f1": 0.8048,
+        "tp": 202,
+        "fp": 65,
+        "fn": 33,
+        "support": 235
+      },
+      "ADDRESS": {
+        "precision": 0.8422,
+        "recall": 0.9152,
+        "f1": 0.8772,
+        "tp": 1425,
+        "fp": 267,
+        "fn": 132,
+        "support": 1557
+      },
+      "DATE": {
+        "precision": 0.894,
+        "recall": 0.9406,
+        "f1": 0.9167,
+        "tp": 919,
+        "fp": 109,
+        "fn": 58,
+        "support": 977
+      },
+      "ID_NUMBER": {
+        "precision": 0.8808,
+        "recall": 0.9323,
+        "f1": 0.9058,
+        "tp": 1212,
+        "fp": 164,
+        "fn": 88,
+        "support": 1300
+      },
+      "FINANCIAL": {
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "tp": 0,
+        "fp": 0,
+        "fn": 0,
+        "support": 0
+      },
+      "USERNAME": {
+        "precision": 0.634,
+        "recall": 0.5581,
+        "f1": 0.5936,
+        "tp": 168,
+        "fp": 97,
+        "fn": 133,
+        "support": 301
+      }
+    }
+  },
+  "split": "data/test.jsonl",
+  "redactor": "model",
+  "model": "models/runs/mix-1000/best"
+}

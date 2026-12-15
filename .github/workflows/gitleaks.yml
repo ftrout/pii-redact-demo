@@ -1,0 +1,52 @@
+name: gitleaks
+
+on:
+  pull_request:
+  push:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+jobs:
+  gitleaks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Install gitleaks
+        run: |
+          set -euo pipefail
+          version="8.30.1"
+          pinned_sha256="551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb"
+          tarball="gitleaks_${version}_linux_x64.tar.gz"
+          checksums="gitleaks_${version}_checksums.txt"
+          base="https://github.com/gitleaks/gitleaks/releases/download/v${version}"
+          work="${RUNNER_TEMP}/gitleaks"
+          mkdir -p "${work}"
+          curl -fsSL -o "${work}/${tarball}" "${base}/${tarball}"
+          curl -fsSL -o "${work}/${checksums}" "${base}/${checksums}"
+          (
+            cd "${work}"
+            expected="$(awk -v file="${tarball}" '$NF == file || $NF == "*"file { print $1; exit }' "${checksums}")"
+            if [ -z "${expected}" ]; then
+              echo "No checksum entry for ${tarball}" >&2
+              exit 1
+            fi
+            if [ "${expected}" != "${pinned_sha256}" ]; then
+              echo "Release checksums file does not match the pinned sha256" >&2
+              exit 1
+            fi
+            echo "${expected}  ${tarball}" | sha256sum -c -
+            tar -xzf "${tarball}" gitleaks
+          )
+          echo "${work}" >> "${GITHUB_PATH}"
+          "${work}/gitleaks" version
+
+      - name: Scan full git history
+        run: gitleaks git . --redact --exit-code 1

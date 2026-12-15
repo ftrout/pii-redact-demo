@@ -1,0 +1,44 @@
+{
+  "english_available": 37854,
+  "templates": 249,
+  "train": 8000,
+  "train_ai4privacy": 5000,
+  "train_synthetic": 3000,
+  "val": 1000,
+  "test": 1000,
+  "train_span_counts": {
+    "ADDRESS": 8071,
+    "USERNAME": 2081,
+    "DATE": 5329,
+    "EMAIL": 1935,
+    "ID_NUMBER": 6272,
+    "FINANCIAL": 264,
+    "NAME": 6045,
+    "PHONE": 1949
+  },
+  "val_span_counts": {
+    "NAME": 779,
+    "DATE": 1010,
+    "USERNAME": 375,
+    "EMAIL": 331,
+    "PHONE": 251,
+    "ID_NUMBER": 1305,
+    "ADDRESS": 1497
+  },
+  "test_span_counts": {
+    "NAME": 797,
+    "DATE": 977,
+    "EMAIL": 304,
+    "ID_NUMBER": 1300,
+    "ADDRESS": 1557,
+    "USERNAME": 301,
+    "PHONE": 235
+  },
+  "unknown_source_labels": {},
+  "val_sources": [
+    "ai4privacy"
+  ],
+  "test_sources": [
+    "ai4privacy"
+  ]
+}

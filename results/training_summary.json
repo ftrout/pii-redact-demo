@@ -1,0 +1,31 @@
+{
+  "mix-1000": {
+    "best_val_recall": 0.9481,
+    "test_recall": 0.9329,
+    "test_precision": 0.8657,
+    "test_f1": 0.898,
+    "train_examples": 1000
+  },
+  "mix-3000": {
+    "best_val_recall": 0.9645,
+    "test_recall": 0.9538,
+    "test_precision": 0.9275,
+    "test_f1": 0.9404,
+    "train_examples": 3000
+  },
+  "mix-8000": {
+    "best_val_recall": 0.9719,
+    "test_recall": 0.9653,
+    "test_precision": 0.9545,
+    "test_f1": 0.9598,
+    "train_examples": 8000
+  },
+  "ai4-5000": {
+    "best_val_recall": 0.9786,
+    "test_recall": 0.9675,
+    "test_precision": 0.9477,
+    "test_f1": 0.9575,
+    "train_examples": 5000
+  },
+  "chosen_final": "mix-8000"
+}

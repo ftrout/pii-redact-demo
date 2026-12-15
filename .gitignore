@@ -1,0 +1,18 @@
+.venv/
+__pycache__/
+*.pyc
+.cache/
+data/raw/
+models/
+logs/
+*.log
+.huggingface/
+wandb/
+
+# Local dataset files (keep out of git)
+data/train.jsonl
+data/train_[0-9]*.jsonl
+data/train_ai4privacy.jsonl
+data/val.jsonl
+data/test.jsonl
+results/*_test.misses.json

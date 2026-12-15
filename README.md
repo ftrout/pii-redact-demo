@@ -1,0 +1,182 @@
+# Offline PII redaction demo
+
+A small fine-tuned model finds and redacts personal data in text, and runs from local files. The comparison is against a hand-written regex redactor for the same eight classes.
+
+The model is `microsoft/deberta-v3-base`, fine-tuned for token classification. DeBERTa-v3-base was chosen because published token-classification and PII results are stronger than ModernBERT-base on this kind of labeling task. ModernBERT's main advantage is speed and long context, which this demo does not need.
+
+## License
+
+The code in this repository is released under the MIT License. See [LICENSE](LICENSE).
+
+Training and evaluation use the English portion of [ai4privacy/pii-masking-300k](https://huggingface.co/datasets/ai4privacy/pii-masking-300k).
+
+The dataset uses the AI4Privacy custom license. Access is granted for academic research and non-commercial purposes, and AI4Privacy should be acknowledged in scholarly output that uses it. Redistribution, uploading to databases, sharing, and the creation or dissemination of derivative works require a written license from AI4Privacy. Commercial use requires contacting licensing@ai4privacy.com. The dataset is provided as is, without warranty.
+
+The raw download stays local in `data/raw/`, which is gitignored. The prepared splits that contain ai4privacy rows (`data/train.jsonl`, `data/train_1000.jsonl`, `data/train_3000.jsonl`, `data/train_8000.jsonl`, `data/train_ai4privacy.jsonl`, `data/val.jsonl`, and `data/test.jsonl`) are gitignored as well. Download the dataset and build those splits locally under the AI4Privacy license. Do not commit them. `.gitignore` also lists `results/*_test.misses.json`, which repeat test-split texts. A fine-tuned model trained on the dataset may count as a derivative work under those terms.
+
+## Labels
+
+Source labels are collapsed into eight classes:
+
+| Class | Source labels |
+| --- | --- |
+| NAME | GIVENNAME1, GIVENNAME2, LASTNAME1, LASTNAME2, LASTNAME3, TITLE |
+| EMAIL | EMAIL |
+| PHONE | TEL |
+| ADDRESS | STREET, CITY, STATE, COUNTRY, POSTCODE, BUILDING, SECADDRESS, GEOCOORD |
+| DATE | DATE, BOD, TIME |
+| ID_NUMBER | IDCARD, PASSPORT, DRIVERLICENSE, SOCIALNUMBER |
+| FINANCIAL | card, account, IBAN, and similar labels when present; otherwise taught by synthetic examples |
+| USERNAME | USERNAME |
+
+PASS, SEX, and IP are left unlabeled. Adjacent spans of the same class separated only by whitespace are merged.
+
+## Data
+
+- Training: 5,000 English ai4privacy rows plus 3,000 synthetic rows, 8,000 total.
+- Validation: 1,000 English ai4privacy rows.
+- Test: 1,000 English ai4privacy rows.
+- Validation and test contain no synthetic examples.
+- Synthetic examples are filled from 249 templates with Faker values, and spans are recorded at insertion time.
+- `data/train_1000.jsonl`, `data/train_3000.jsonl` and `data/train_8000.jsonl` are nested subsets of `data/train.jsonl`, written by `scripts/train.py` for the learning curve. `data/train_8000.jsonl` holds the same rows as `data/train.jsonl` in a different order.
+- 25 hard cases are in `data/hard_cases.jsonl`. They were committed before training.
+
+## Results
+
+Entity match requires the same class, and either coverage of the gold span or intersection-over-union of at least 0.5. Recall is the headline number.
+
+### Test split, regex baseline versus the saved 8,000-example model
+
+| Class | Regex precision | Regex recall | Regex F1 | Model precision | Model recall | Model F1 | Support |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| NAME | 0.0550 | 0.1644 | 0.0824 | 0.9270 | 0.9561 | 0.9413 | 797 |
+| EMAIL | 0.9277 | 0.9704 | 0.9486 | 0.9498 | 0.9967 | 0.9727 | 304 |
+| PHONE | 0.2542 | 0.8468 | 0.3910 | 0.9113 | 0.9617 | 0.9358 | 235 |
+| ADDRESS | 0.6531 | 0.1028 | 0.1776 | 0.9610 | 0.9814 | 0.9711 | 1557 |
+| DATE | 0.8049 | 0.6755 | 0.7346 | 0.9703 | 0.9703 | 0.9703 | 977 |
+| ID_NUMBER | 0.9645 | 0.2508 | 0.3980 | 0.9721 | 0.9638 | 0.9679 | 1300 |
+| FINANCIAL | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0.0000 | 0 |
+| USERNAME | 0.6625 | 0.1761 | 0.2782 | 0.9062 | 0.8671 | 0.8862 | 301 |
+| Micro | 0.3628 | 0.3334 | 0.3475 | 0.9545 | 0.9653 | 0.9598 | 5471 |
+
+The test split has no FINANCIAL gold spans, so that row has zero support.
+
+### Learning curve
+
+![Test score against training size](results/learning_curve.png)
+
+| Training examples | Test recall | Test F1 | Validation recall |
+| ---: | ---: | ---: | ---: |
+| 1,000 mixed | 0.9329 | 0.8980 | 0.9481 |
+| 3,000 mixed | 0.9538 | 0.9404 | 0.9645 |
+| 8,000 mixed | 0.9653 | 0.9598 | 0.9719 |
+
+The curve flattens after 3,000 examples: recall rises by 0.0209 from 1,000 to 3,000, then by 0.0115 from 3,000 to 8,000. 3,000 is the smallest size where the curve flattens. The saved model is the 8,000-example mixed run, because it had the highest validation recall among the mixed runs.
+
+### Synthetic data
+
+| Training set | Test recall | Test F1 | Hard-case recall |
+| --- | ---: | ---: | ---: |
+| 8,000 mixed, with synthetic examples | 0.9653 | 0.9598 | 0.8571 |
+| 5,000 ai4privacy only, without synthetic examples | 0.9675 | 0.9575 | 0.3571 |
+
+On the ai4privacy test split, the synthetic examples did not raise recall. On the hard cases, they did. The ai4privacy-only model misses informal addresses, spelled-out phone numbers, and financial values that the public English labels barely cover.
+
+### Hard cases
+
+Regex hard-case recall is 0.7500. It misses lowercase names and all five informal addresses.
+
+The saved model hard-case recall is 0.8571. It still gets these wrong:
+
+- `hard-02`: lowercase name `omar el-sayed` is labeled USERNAME.
+- `hard-04`: lowercase name `chen wei` is labeled USERNAME.
+- `hard-08`: the informal address is split into `behind the church hall` and `Rose Cottage`, so the full span is not covered.
+- `hard-19`: `219-04-7781` is labeled PHONE rather than ID_NUMBER.
+
+## Setup
+
+```bash
+cd ~/pii-redact-demo
+python3 -m venv --without-pip .venv
+curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
+.venv/bin/python /tmp/get-pip.py
+.venv/bin/python -m pip install torch==2.13.0+cu130 --index-url https://download.pytorch.org/whl/cu130
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
+```
+
+## Reproduce
+
+These steps assume the setup above and need the dataset download and, for training and model evaluation, the RTX 4090. `tests/test_redaction.py` checks span offsets, window coverage, merging, and regex behavior without the ai4privacy download. Run it with pytest or with unittest:
+
+```bash
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_redaction.py -v
+PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v
+```
+
+GitHub Actions runs a gitleaks secret scan on every pull request and on every push to `master` (`.github/workflows/gitleaks.yml`).
+
+```bash
+cd ~/pii-redact-demo
+PYTHONPATH=. .venv/bin/python scripts/prepare_data.py
+PYTHONPATH=. .venv/bin/python scripts/evaluate.py --split data/test.jsonl --redactor regex --out results/baseline_test.json
+PYTHONPATH=. .venv/bin/python scripts/evaluate.py --split data/hard_cases.jsonl --redactor regex --out results/baseline_hard.json
+```
+
+Re-running `prepare_data.py` rebuilds the training, validation and test splits only if the upstream dataset and the library versions are unchanged. It does not touch `data/hard_cases.jsonl`.
+
+Download the base model once:
+
+```bash
+.venv/bin/python -c "from huggingface_hub import snapshot_download; snapshot_download('microsoft/deberta-v3-base', local_dir='models/deberta-v3-base')"
+```
+
+Train one run at a time, inside tmux:
+
+```bash
+mkdir -p logs
+tmux new-session -d -s pii-train 'cd ~/pii-redact-demo && USE_HUB_KERNELS=NO PYTHONPATH=. .venv/bin/python scripts/run_training.py >> logs/run_training.log 2>&1'
+```
+
+`scripts/run_training.py` writes the nested subsets, trains 1,000, 3,000, 8,000, and the ai4privacy-only set, evaluates each run, and copies the mixed run with the best validation recall to `models/pii-deberta`.
+
+```bash
+.venv/bin/python scripts/plot_learning_curve.py
+```
+
+To score the saved model again:
+
+```bash
+PYTHONPATH=. .venv/bin/python scripts/evaluate.py --split data/test.jsonl --redactor model --model models/pii-deberta --out results/mix-8000_test.json
+PYTHONPATH=. .venv/bin/python scripts/evaluate.py --split data/hard_cases.jsonl --redactor model --model models/pii-deberta --out results/mix-8000_hard.json
+```
+
+Each evaluation also writes a `.misses.json` file next to its output, listing every example with at least one missed gold span, including the full text.
+
+## Inference
+
+The model reads long text in overlapping windows of 384 tokens, so the end of a long paste is still scored. Predicted spans that cut through a word are widened to the word boundary. The combined redactor keeps the model spans and adds high-precision regex matches for email addresses, card numbers that pass the Luhn check, and identifiers written as `###-##-####`. Overlapping spans are merged, and the redacted text replaces each kept span with its class tag.
+
+```bash
+PYTHONPATH=. .venv/bin/python -m pytest tests/test_redaction.py -v
+PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v
+```
+
+## Demo
+
+The app uses port 7861 by default.
+
+```bash
+cd ~/pii-redact-demo
+GRADIO_ANALYTICS_ENABLED=False HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 USE_HUB_KERNELS=NO PYTHONPATH=. .venv/bin/python app.py
+```
+
+From a laptop:
+
+```bash
+ssh -L 7861:127.0.0.1:7861 <user>@<host>
+```
+
+Then open http://127.0.0.1:7861.
+
+The app binds to localhost, does not use Gradio sharing, and turns analytics off. After the model is saved, it loads local files only. The app shows each detected span highlighted in place, with its label, and prints the regex redacted text beside the combined model-and-regex redacted text (see Inference). Input longer than 20,000 characters is refused.

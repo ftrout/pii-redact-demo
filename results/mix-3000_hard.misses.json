@@ -1,0 +1,61 @@
+[
+  {
+    "id": "hard-02",
+    "text": "The spare badge was left with omar el-sayed at the side gate.",
+    "missed": [
+      {
+        "start": 30,
+        "end": 43,
+        "label": "NAME"
+      }
+    ],
+    "pred": [
+      {
+        "start": 30,
+        "end": 43,
+        "label": "USERNAME"
+      }
+    ]
+  },
+  {
+    "id": "hard-04",
+    "text": "Could you tell chen wei that the lab keys are downstairs?",
+    "missed": [
+      {
+        "start": 15,
+        "end": 23,
+        "label": "NAME"
+      }
+    ],
+    "pred": [
+      {
+        "start": 15,
+        "end": 23,
+        "label": "USERNAME"
+      }
+    ]
+  },
+  {
+    "id": "hard-08",
+    "text": "Leave the envelope behind the church hall, then walk up to Rose Cottage.",
+    "missed": [
+      {
+        "start": 19,
+        "end": 71,
+        "label": "ADDRESS"
+      }
+    ],
+    "pred": [
+      {
+        "start": 26,
+        "end": 41,
+        "label": "ADDRESS"
+      },
+      {
+        "start": 59,
+        "end": 71,
+        "label": "ADDRESS"
+      }
+    ]
+  }
+]
