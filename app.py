@@ -69,7 +69,7 @@ def compare(text):
     try:
         regex_found = regex_spans(text)
         model_found = get_model().find_spans(text)
-        combined = combine_spans(text, model_found)
+        combined = combine_spans(text, model_found, regex_found)
         return (
             highlighted(text, regex_found),
             highlighted(text, model_found),

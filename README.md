@@ -186,6 +186,8 @@ Each evaluation also writes a `.misses.json` file next to its output, listing ev
 
 The model reads long text in overlapping windows of 384 tokens, so the end of a long paste is still scored. Predicted spans that cut through a word are widened to the word boundary. The combined redactor keeps the model spans and adds high-precision regex matches for email addresses, card numbers that pass the Luhn check, and identifiers written as `###-##-####`. Overlapping spans are merged, and the redacted text replaces each kept span with its class tag.
 
+`ModelRedactor.find_spans_batch` scores windows from many texts in shared batches of 16. `scripts/evaluate.py` uses it, runs the redactor once per split, and scores those predictions under both the lenient and the exact match rule.
+
 ## Demo
 
 The app uses port 7861 by default.

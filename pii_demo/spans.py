@@ -1,6 +1,8 @@
 """Span cleanup, merging, and redacted text."""
 
+import bisect
 import re
+from functools import lru_cache
 
 from pii_demo.regex_redactor import NAME_CUES, NAME_STOP, PATTERNS, TITLES
 from pii_demo.regex_redactor import _span_from_match
@@ -232,18 +234,33 @@ def _separator_between_digits(text, index):
     )
 
 
+_WIDEN_PATTERNS = {"PHONE": PHONE_WIDEN, "ID_NUMBER": ID_WIDEN}
+
+
+@lru_cache(maxsize=8)
+def _widened_ranges(text, label):
+    """Start and end offsets of every spaced phone or SSN value in the text.
+
+    The matches are found once per text and label, then looked up by position,
+    so widening many spans in a long text does not rescan it at every edge.
+    """
+    starts = []
+    ends = []
+    for match in _WIDEN_PATTERNS[label].finditer(text):
+        starts.append(match.start())
+        ends.append(match.end())
+    return tuple(starts), tuple(ends)
+
+
 def _boundary_inside_widened_value(text, left, right, label):
     """Whether this edge still sits inside a spaced phone or SSN value."""
-    if label == "PHONE":
-        pattern = PHONE_WIDEN
-    elif label == "ID_NUMBER":
-        pattern = ID_WIDEN
-    else:
+    if label not in _WIDEN_PATTERNS:
         return False
-    for match in pattern.finditer(text):
-        if match.start() <= left and right < match.end():
-            return True
-    return False
+    starts, ends = _widened_ranges(text, label)
+    # finditer matches do not overlap, so only the last match starting at or
+    # before left can contain this edge.
+    index = bisect.bisect_right(starts, left) - 1
+    return index >= 0 and right < ends[index]
 
 
 def _extends(text, left, right, label):
@@ -458,10 +475,16 @@ def _cue_and_title_name_spans(text):
     return found
 
 
-def high_precision_spans(text):
-    """Keep regex emails, cards, SSNs, and cue or title names for the combined output."""
+def high_precision_spans(text, regex_found=None):
+    """Keep regex emails, cards, SSNs, and cue or title names for the combined output.
+
+    Pass regex_found when the caller already ran the regex redactor on this text,
+    so it is not run a second time. The spans are copied, not changed.
+    """
+    if regex_found is None:
+        regex_found = regex_spans(text)
     kept = []
-    for span in regex_spans(text):
+    for span in regex_found:
         value = text[span["start"] : span["end"]]
         if span["label"] == "EMAIL":
             kept.append(dict(span))
@@ -512,14 +535,17 @@ def merge_spans(spans):
     return merged
 
 
-def combine_spans(text, model_spans):
-    """Union model spans with high-precision regex spans, then merge overlaps."""
+def combine_spans(text, model_spans, regex_found=None):
+    """Union model spans with high-precision regex spans, then merge overlaps.
+
+    regex_found is optional: the regex redactor's spans for this same text.
+    """
     combined = []
     for span in expand_spans(text, model_spans):
         item = dict(span)
         item["source"] = "model"
         combined.append(item)
-    for span in high_precision_spans(text):
+    for span in high_precision_spans(text, regex_found):
         item = dict(span)
         item["source"] = "regex"
         combined.append(item)

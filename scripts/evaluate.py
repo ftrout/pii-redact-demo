@@ -93,11 +93,15 @@ def prf(counts):
     }
 
 
-def score_rows(rows, predict_fn, exact=False):
+def score_rows(rows, predict_fn, exact=False, predictions=None):
+    """Score rows. Pass predictions (one span list per row) to skip predict_fn."""
+    if predictions is None:
+        predictions = [predict_fn(row["text"]) for row in rows]
+    if len(predictions) != len(rows):
+        raise ValueError(f"{len(predictions)} predictions for {len(rows)} rows")
     per_class = {label: empty_counts() for label in LABELS}
     details = []
-    for row in rows:
-        preds = predict_fn(row["text"])
+    for row, preds in zip(rows, predictions):
         golds = row.get("spans", [])
         pairs, used_pred, used_gold = match_entities(preds, golds, exact=exact)
         for pred_index, gold_index, _score in pairs:
@@ -167,10 +171,15 @@ def predict_regex(text):
 
 
 def predict_model_factory(model_dir):
+    """Return a function that maps a list of texts to a list of span lists."""
     from pii_demo.model_redactor import ModelRedactor
 
     redactor = ModelRedactor(model_dir)
-    return redactor.find_spans
+    return redactor.find_spans_batch
+
+
+def predict_regex_batch(texts):
+    return [predict_regex(text) for text in texts]
 
 
 def print_report(report, title):
@@ -205,13 +214,15 @@ def main():
     args = parser.parse_args()
 
     if args.redactor == "regex":
-        predict_fn = predict_regex
+        predict_batch = predict_regex_batch
     else:
-        predict_fn = predict_model_factory(args.model)
+        predict_batch = predict_model_factory(args.model)
 
     rows = load_jsonl(args.split)
-    report = score_rows(rows, predict_fn, exact=False)
-    exact = score_rows(rows, predict_fn, exact=True)
+    # Predict once and score the same spans with both match rules.
+    predictions = predict_batch([row["text"] for row in rows])
+    report = score_rows(rows, None, exact=False, predictions=predictions)
+    exact = score_rows(rows, None, exact=True, predictions=predictions)
     print_report(report, f"{args.redactor} on {args.split}")
     print(
         f"exact_match micro recall={exact['micro']['recall']:.4f} "

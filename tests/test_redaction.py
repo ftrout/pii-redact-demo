@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from pii_demo.model_redactor import (
+    INFERENCE_BATCH_SIZE,
     LABEL2ID,
     MAX_LENGTH,
     WINDOW_OVERLAP,
@@ -21,6 +22,7 @@ from pii_demo.model_redactor import (
     window_starts,
 )
 from pii_demo.regex_redactor import find_spans, luhn_ok
+from pii_demo import spans as spans_module
 from pii_demo.spans import (
     combine_spans,
     expand_span,
@@ -28,6 +30,7 @@ from pii_demo.spans import (
     merge_spans,
     redact_text,
 )
+from scripts.evaluate import score_rows
 
 
 class SpanOffsetTests(unittest.TestCase):
@@ -620,6 +623,108 @@ class StubbedWindowTests(unittest.TestCase):
                     _char_span(count - 3, count - 1, "NAME"),
                 ],
             )
+
+
+class StubbedBatchTests(unittest.TestCase):
+    def test_batch_matches_one_text_at_a_time(self):
+        window_size = MAX_LENGTH - 2
+        name_b = LABEL2ID["B-NAME"]
+        name_i = LABEL2ID["I-NAME"]
+        # Logits are keyed by token id, so mark a name every 37 tokens.
+        longest = window_size * 3 + 5
+        pred_ids = [0] * longest
+        for index in range(0, longest - 1, 37):
+            pred_ids[index] = name_b
+            pred_ids[index + 1] = name_i
+        lengths = [3, 1, window_size, window_size + 1, 40, longest, 2, 0, 12]
+        lengths += [5 + index for index in range(INFERENCE_BATCH_SIZE)]
+        texts = [" ".join("x" for _ in range(length)) for length in lengths]
+
+        redactor = ModelRedactor.__new__(ModelRedactor)
+        redactor.device = "cpu"
+        redactor.tokenizer = _FakeTokenizer()
+        redactor.model = _FakeModel(pred_ids)
+
+        batched = redactor.find_spans_batch(texts)
+        single = [redactor.find_spans(text) for text in texts]
+        self.assertEqual(batched, single)
+        self.assertEqual(batched[lengths.index(0)], [])
+        for length, spans in zip(lengths, batched):
+            expected = [
+                _char_span(index, min(index + 2, length), "NAME")
+                for index in range(0, length, 37)
+            ]
+            got = [
+                {"start": span["start"], "end": span["end"], "label": span["label"]}
+                for span in spans
+            ]
+            self.assertEqual(got, expected, length)
+
+
+class WidenedValueLookupTests(unittest.TestCase):
+    def test_lookup_matches_a_full_scan(self):
+        text = (
+            "call 555 123 4567 or (555) 123-4567, ssn 900 12 3456; "
+            "+1 555 123 4567 and 12 34 then 900-12-3456 again 555 123 4567"
+        )
+        for label, pattern in (
+            ("PHONE", spans_module.PHONE_WIDEN),
+            ("ID_NUMBER", spans_module.ID_WIDEN),
+        ):
+            matches = [(m.start(), m.end()) for m in pattern.finditer(text)]
+            self.assertGreater(len(matches), 1)
+            for left in range(len(text) - 1):
+                expected = any(
+                    start <= left and left + 1 < end for start, end in matches
+                )
+                with self.subTest(label=label, left=left):
+                    self.assertEqual(
+                        spans_module._boundary_inside_widened_value(
+                            text, left, left + 1, label
+                        ),
+                        expected,
+                    )
+        self.assertFalse(
+            spans_module._boundary_inside_widened_value(text, 5, 6, "NAME")
+        )
+
+    def test_combine_reuses_regex_spans_without_changing_them(self):
+        text = (
+            "Patient Jane Doe, jane@example.com, card 4111 1111 1111 1111, "
+            "ssn 900-12-3456, call 555 123 4567."
+        )
+        regex_found = find_spans(text)
+        before = [dict(span) for span in regex_found]
+        model_spans = [{"start": 8, "end": 12, "label": "NAME"}]
+        self.assertEqual(
+            combine_spans(text, model_spans, regex_found),
+            combine_spans(text, model_spans),
+        )
+        self.assertEqual(regex_found, before)
+
+
+class ScoreRowsTests(unittest.TestCase):
+    def test_precomputed_predictions_score_like_predict_fn(self):
+        rows = [
+            {"id": "a", "text": "Mail jane@example.com now", "spans": [
+                {"start": 5, "end": 21, "label": "EMAIL"}
+            ]},
+            {"id": "b", "text": "Call 555-123-4567", "spans": [
+                {"start": 5, "end": 17, "label": "PHONE"}
+            ]},
+        ]
+        calls = []
+
+        def predict(text):
+            calls.append(text)
+            return find_spans(text)
+
+        expected = score_rows(rows, predict)
+        self.assertEqual(len(calls), len(rows))
+        predictions = [find_spans(row["text"]) for row in rows]
+        self.assertEqual(score_rows(rows, None, predictions=predictions), expected)
+        with self.assertRaises(ValueError):
+            score_rows(rows, None, predictions=predictions[:1])
 
 
 if __name__ == "__main__":
