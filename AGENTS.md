@@ -67,6 +67,6 @@ tmux new-session -d -s pii-train 'cd ~/pii-redact-demo && .venv/bin/python scrip
 - Results and reproduction commands are in `README.md`.
 - Inference scores long text in overlapping 384-token windows, widens spans that cut through a word, and the demo shows regex output beside the combined model-and-regex redaction.
 - `scripts/evaluate.py` predicts once per split (batched across texts for the model) and scores both match rules from those predictions. Span widening looks up spaced phone and SSN values from one scan per call and does not keep the text. Model window batches default to 16 and can be overridden with `--batch-size`; that default is not verified on GPU.
-- Run the redaction tests with `PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v`.
+- Run the redaction tests with `PYTHONPATH=. .venv/bin/python -m unittest tests.test_core tests.test_redaction -v`. `tests/test_core.py` is standard-library only and runs in CI (`.github/workflows/stdlib-tests.yml`); keep `pii_demo/regex_redactor.py`, `pii_demo/spans.py`, `pii_demo/tagging.py` and `scripts/evaluate.py` free of torch, transformers and numpy imports. `tests/test_redaction.py` needs PyTorch.
 - Reproduce data with `PYTHONPATH=. .venv/bin/python scripts/prepare_data.py`.
 - Reproduce the baseline with `PYTHONPATH=. .venv/bin/python scripts/evaluate.py --split data/test.jsonl --redactor regex --out results/baseline_test.json`.
