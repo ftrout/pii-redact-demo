@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
+import json
+
 from pii_demo import spans as spans_module
 from pii_demo.regex_redactor import find_spans, luhn_ok
 from pii_demo.spans import (
@@ -306,6 +308,67 @@ class ExpansionAndMergeTests(unittest.TestCase):
                 )
                 self.assertEqual(text[span["start"] : span["end"]], "Fairweather")
                 self.assertEqual(redact_text(text, [span]), expected)
+
+    def test_name_widening_is_capped_and_stable_across_passes(self):
+        text = "met Anna Bella Carla Dana Erin Fay today"
+        start = text.index("Erin")
+        span = {"start": start, "end": start + len("Erin"), "label": "NAME"}
+        once = expand_span(text, span)
+        self.assertEqual(text[once["start"] : once["end"]], "Carla Dana Erin Fay")
+        self.assertLessEqual(
+            len(text[once["start"] : once["end"]].split()), spans_module.MAX_NAME_WORDS
+        )
+        self.assertEqual(expand_span(text, once), once)
+        self.assertEqual(expand_span(text, expand_span(text, once)), once)
+        # The app widens in ModelRedactor.find_spans and twice more in
+        # combine_spans. The name must not grow past the first pass.
+        combined = combine_spans(text, [once])
+        self.assertEqual(
+            [(span["start"], span["end"]) for span in combined],
+            [(once["start"], once["end"])],
+        )
+        self.assertEqual(redact_text(text, combined), "met Anna Bella [NAME] today")
+
+    def test_lowercase_given_names_do_not_chain(self):
+        cases = [
+            ("met with alpha beta Fairweather today", "Fairweather", "beta Fairweather"),
+            ("xx alpha beta gamma", "gamma", "beta gamma"),
+            ("left with chen wei today", "wei", "chen wei"),
+            ("met Chen wei today", "wei", "Chen wei"),
+            ("Seen gideon Fairweather today", "Fairweather", "gideon Fairweather"),
+        ]
+        for text, partial, full in cases:
+            with self.subTest(text=text):
+                start = text.index(partial)
+                span = {"start": start, "end": start + len(partial), "label": "NAME"}
+                for _ in range(3):
+                    span = expand_span(text, span)
+                    self.assertEqual(text[span["start"] : span["end"]], full)
+
+    def test_widening_a_widened_span_changes_nothing(self):
+        rows = []
+        for name in ("train_synthetic.jsonl", "hard_cases.jsonl"):
+            with (ROOT / "data" / name).open(encoding="utf-8") as handle:
+                rows.extend(json.loads(line) for line in handle if line.strip())
+        checked = 0
+        for row in rows:
+            text = row["text"]
+            for gold in row["spans"]:
+                start, end = gold["start"], gold["end"]
+                words = text[start:end].split()
+                for left, right in {
+                    (start, end),
+                    (start, start + len(words[0])),
+                    (end - len(words[-1]), end),
+                    (start + 1, max(start + 2, end - 1)),
+                }:
+                    if not 0 <= left < right <= len(text):
+                        continue
+                    span = {"start": left, "end": right, "label": gold["label"]}
+                    once = expand_span(text, span)
+                    self.assertEqual(expand_span(text, once), once, (text, span))
+                    checked += 1
+        self.assertGreater(checked, 10000)
 
     def test_overlapping_span_redacts_the_uncovered_remainder(self):
         text = "abcdefghij"
