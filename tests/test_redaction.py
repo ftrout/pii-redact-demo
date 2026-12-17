@@ -1,5 +1,7 @@
 """Tests for span offsets, window coverage, merging, and regex checks."""
 
+import contextlib
+import io
 import os
 import sys
 import unittest
@@ -13,6 +15,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from pii_demo.model_redactor import (
+    INFERENCE_BATCH_SIZE,
     LABEL2ID,
     MAX_LENGTH,
     WINDOW_OVERLAP,
@@ -21,13 +24,16 @@ from pii_demo.model_redactor import (
     window_starts,
 )
 from pii_demo.regex_redactor import find_spans, luhn_ok
+from pii_demo import spans as spans_module
 from pii_demo.spans import (
     combine_spans,
     expand_span,
+    expand_spans,
     high_precision_spans,
     merge_spans,
     redact_text,
 )
+from scripts.evaluate import parse_args, score_rows
 
 
 class SpanOffsetTests(unittest.TestCase):
@@ -517,6 +523,11 @@ class _FakeTokenizer:
         return {"input_ids": ids, "offset_mapping": offsets}
 
 
+class _Logits:
+    def __init__(self, logits):
+        self.logits = logits
+
+
 class _FakeModel:
     """Logits keyed by content-token id, so every window agrees on a token."""
 
@@ -534,7 +545,7 @@ class _FakeModel:
                 token_id = int(input_ids[row, column])
                 if 0 <= token_id < len(self.pred_ids):
                     logits[row, column, self.pred_ids[token_id]] = 8.0
-        return type("Output", (), {"logits": logits})()
+        return _Logits(logits)
 
 
 def _char_span(start_token, end_token, label):
@@ -620,6 +631,258 @@ class StubbedWindowTests(unittest.TestCase):
                     _char_span(count - 3, count - 1, "NAME"),
                 ],
             )
+
+
+class StubbedBatchTests(unittest.TestCase):
+    def test_batch_matches_one_text_at_a_time(self):
+        window_size = MAX_LENGTH - 2
+        name_b = LABEL2ID["B-NAME"]
+        name_i = LABEL2ID["I-NAME"]
+        # Logits are keyed by token id, so mark a name every 37 tokens.
+        longest = window_size * 3 + 5
+        pred_ids = [0] * longest
+        for index in range(0, longest - 1, 37):
+            pred_ids[index] = name_b
+            pred_ids[index + 1] = name_i
+        lengths = [3, 1, window_size, window_size + 1, 40, longest, 2, 0, 12]
+        lengths += [5 + index for index in range(INFERENCE_BATCH_SIZE)]
+        texts = [" ".join("x" for _ in range(length)) for length in lengths]
+
+        redactor = ModelRedactor.__new__(ModelRedactor)
+        redactor.device = "cpu"
+        redactor.tokenizer = _FakeTokenizer()
+        redactor.model = _FakeModel(pred_ids)
+
+        batched = redactor.find_spans_batch(texts)
+        single = [redactor.find_spans(text) for text in texts]
+        self.assertEqual(batched, single)
+        self.assertEqual(batched[lengths.index(0)], [])
+        for length, spans in zip(lengths, batched):
+            expected = [
+                _char_span(index, min(index + 2, length), "NAME")
+                for index in range(0, length, 37)
+            ]
+            got = [
+                {"start": span["start"], "end": span["end"], "label": span["label"]}
+                for span in spans
+            ]
+            self.assertEqual(got, expected, length)
+
+
+class WidenedValueLookupTests(unittest.TestCase):
+    def test_lookup_matches_a_full_scan(self):
+        text = (
+            "call 555 123 4567 or (555) 123-4567, ssn 900 12 3456; "
+            "+1 555 123 4567 and 12 34 then 900-12-3456 again 555 123 4567"
+        )
+        for label, pattern in (
+            ("PHONE", spans_module.PHONE_WIDEN),
+            ("ID_NUMBER", spans_module.ID_WIDEN),
+        ):
+            matches = [(m.start(), m.end()) for m in pattern.finditer(text)]
+            self.assertGreater(len(matches), 1)
+            for left in range(len(text) - 1):
+                expected = any(
+                    start <= left and left + 1 < end for start, end in matches
+                )
+                with self.subTest(label=label, left=left):
+                    self.assertEqual(
+                        spans_module._boundary_inside_widened_value(
+                            text, left, left + 1, label
+                        ),
+                        expected,
+                    )
+        self.assertFalse(
+            spans_module._boundary_inside_widened_value(text, 5, 6, "NAME")
+        )
+
+    def test_combine_reuses_regex_spans_without_changing_them(self):
+        text = (
+            "Patient Jane Doe, jane@example.com, card 4111 1111 1111 1111, "
+            "ssn 900-12-3456, call 555 123 4567."
+        )
+        regex_found = find_spans(text)
+        before = [dict(span) for span in regex_found]
+        model_spans = [{"start": 8, "end": 12, "label": "NAME"}]
+        self.assertEqual(
+            combine_spans(text, model_spans, regex_found),
+            combine_spans(text, model_spans),
+        )
+        self.assertEqual(regex_found, before)
+
+
+class ScoreRowsTests(unittest.TestCase):
+    def test_precomputed_predictions_score_like_predict_fn(self):
+        rows = [
+            {"id": "a", "text": "Mail jane@example.com now", "spans": [
+                {"start": 5, "end": 21, "label": "EMAIL"}
+            ]},
+            {"id": "b", "text": "Call 555-123-4567", "spans": [
+                {"start": 5, "end": 17, "label": "PHONE"}
+            ]},
+        ]
+        calls = []
+
+        def predict(text):
+            calls.append(text)
+            return find_spans(text)
+
+        expected = score_rows(rows, predict)
+        self.assertEqual(len(calls), len(rows))
+        predictions = [find_spans(row["text"]) for row in rows]
+        self.assertEqual(score_rows(rows, None, predictions=predictions), expected)
+        with self.assertRaises(ValueError):
+            score_rows(rows, None, predictions=predictions[:1])
+
+
+class TextRetentionTests(unittest.TestCase):
+    def test_widening_does_not_retain_the_raw_text(self):
+        import sys
+
+        used = "call 555 123 4567 " + ("u" * 80)
+        idle = "call 555 123 4567 " + ("i" * 80)
+        start = used.index("555")
+        span = {"start": start, "end": start + 3, "label": "PHONE"}
+        expand_spans(used, [span, {"start": start + 4, "end": start + 7, "label": "PHONE"}])
+        expand_span(used, dict(span))
+        combine_spans(used, [dict(span)])
+        spans_module._boundary_inside_widened_value(used, start, start + 1, "PHONE")
+        self.assertFalse(hasattr(spans_module._widened_ranges, "cache_info"))
+        for module in (
+            spans_module,
+            __import__("pii_demo.model_redactor", fromlist=["model_redactor"]),
+            __import__("pii_demo.regex_redactor", fromlist=["regex_redactor"]),
+        ):
+            for name, obj in vars(module).items():
+                if hasattr(obj, "cache_info") and hasattr(obj, "cache_clear"):
+                    self.fail(f"{module.__name__}.{name} memoizes its arguments")
+        self.assertEqual(sys.getrefcount(used), sys.getrefcount(idle))
+
+    def test_expand_spans_scans_each_widen_pattern_once(self):
+        text = "call 555 123 4567 and 555 987 6543 then ssn 900 12 3456"
+        spans = []
+        for partial, label in (
+            ("555 123", "PHONE"),
+            ("987", "PHONE"),
+            ("900 12", "ID_NUMBER"),
+        ):
+            start = text.index(partial)
+            spans.append({"start": start, "end": start + len(partial), "label": label})
+        calls = {"PHONE": 0, "ID_NUMBER": 0}
+        saved = dict(spans_module._WIDEN_PATTERNS)
+
+        class Counting:
+            def __init__(self, label, pattern):
+                self.label = label
+                self.pattern = pattern
+
+            def finditer(self, text):
+                calls[self.label] += 1
+                return self.pattern.finditer(text)
+
+        spans_module._WIDEN_PATTERNS = {
+            label: Counting(label, pattern) for label, pattern in saved.items()
+        }
+        try:
+            widened = spans_module.expand_spans(text, spans)
+        finally:
+            spans_module._WIDEN_PATTERNS = saved
+        self.assertEqual(calls, {"PHONE": 1, "ID_NUMBER": 1})
+        self.assertEqual(
+            [text[span["start"] : span["end"]] for span in widened],
+            ["555 123 4567", "555 987 6543", "900 12 3456"],
+        )
+
+    def test_expand_span_scans_its_pattern_once(self):
+        text = "call 555 123 4567 later"
+        start = text.index("555")
+        calls = []
+        saved = dict(spans_module._WIDEN_PATTERNS)
+        phone = saved["PHONE"]
+
+        class Counting:
+            def finditer(self, text):
+                calls.append(text)
+                return phone.finditer(text)
+
+        spans_module._WIDEN_PATTERNS = dict(saved)
+        spans_module._WIDEN_PATTERNS["PHONE"] = Counting()
+        try:
+            span = expand_span(
+                text, {"start": start, "end": start + len("555 123"), "label": "PHONE"}
+            )
+        finally:
+            spans_module._WIDEN_PATTERNS = saved
+        self.assertEqual(text[span["start"] : span["end"]], "555 123 4567")
+        self.assertEqual(len(calls), 1)
+
+
+class BatchMemoryTests(unittest.TestCase):
+    def test_batches_are_released_and_match_one_at_a_time(self):
+        import weakref
+
+        window_size = MAX_LENGTH - 2
+        stride = window_size - WINDOW_OVERLAP
+        n_windows = 5
+        token_count = window_size + stride * (n_windows - 1)
+        pred_ids = [0] * token_count
+        pred_ids[0] = LABEL2ID["B-NAME"]
+        pred_ids[-1] = LABEL2ID["B-EMAIL"]
+
+        class PoisonModel(_FakeModel):
+            def __init__(self, ids):
+                super().__init__(ids)
+                self.calls = 0
+                self.batch_shapes = []
+                self.previous = None
+                self.release_checks = []
+
+            def __call__(self, input_ids=None, attention_mask=None):
+                if self.previous is not None:
+                    self.previous.zero_()
+                    released = weakref.ref(self.previous)
+                    self.previous = None
+                    self.release_checks.append(released() is None)
+                self.batch_shapes.append(tuple(input_ids.shape))
+                self.calls += 1
+                output = super().__call__(input_ids, attention_mask)
+                self.previous = output.logits
+                return output
+
+        redactor = ModelRedactor.__new__(ModelRedactor)
+        redactor.device = "cpu"
+        redactor.tokenizer = _FakeTokenizer()
+        redactor.batch_size = 2
+        redactor.model = PoisonModel(pred_ids)
+        token_ids = list(range(token_count))
+        self.assertEqual(redactor._predict_content(token_ids), pred_ids)
+        self.assertEqual(redactor.model.calls, 3)
+        self.assertEqual(
+            [shape[0] for shape in redactor.model.batch_shapes], [2, 2, 1]
+        )
+        self.assertEqual(redactor.model.release_checks, [True, True])
+
+        redactor.model.previous = None
+        alone = ModelRedactor.__new__(ModelRedactor)
+        alone.device = "cpu"
+        alone.tokenizer = _FakeTokenizer()
+        alone.batch_size = 1
+        alone.model = _FakeModel(pred_ids)
+        self.assertEqual(
+            redactor._predict_content(token_ids),
+            alone._predict_content(token_ids),
+        )
+
+    def test_batch_size_must_be_positive_and_the_cli_can_set_it(self):
+        with self.assertRaises(ValueError):
+            ModelRedactor(batch_size=0)
+        with self.assertRaises(ValueError):
+            ModelRedactor(batch_size=-4)
+        self.assertIsNone(parse_args([]).batch_size)
+        self.assertEqual(parse_args(["--batch-size", "4"]).batch_size, 4)
+        with contextlib.redirect_stderr(io.StringIO()):
+            with self.assertRaises(SystemExit):
+                parse_args(["--batch-size", "no"])
 
 
 if __name__ == "__main__":
