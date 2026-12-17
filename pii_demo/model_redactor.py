@@ -17,8 +17,19 @@ ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_MODEL = ROOT / "models" / "pii-deberta"
 MAX_LENGTH = 384
 WINDOW_OVERLAP = 64
-# Windows scored per forward pass. 16 windows of 384 tokens fit easily on a 4090.
+# Windows scored per forward pass. 16 windows of 384 tokens are a small batch
+# beside a 4090, but that size was not run on the saved model or on a GPU.
+# ModelRedactor(..., batch_size=N) and scripts/evaluate.py --batch-size override it.
 INFERENCE_BATCH_SIZE = 16
+
+
+def _checked_batch_size(batch_size):
+    if batch_size is None:
+        return INFERENCE_BATCH_SIZE
+    batch_size = int(batch_size)
+    if batch_size < 1:
+        raise ValueError(f"batch_size must be at least 1 (got {batch_size})")
+    return batch_size
 
 ID2LABEL = {0: "O"}
 LABEL2ID = {"O": 0}
@@ -113,7 +124,8 @@ def window_starts(token_count, window_size, overlap):
 
 
 class ModelRedactor:
-    def __init__(self, model_dir=None, device=None):
+    def __init__(self, model_dir=None, device=None, batch_size=None):
+        self.batch_size = _checked_batch_size(batch_size)
         model_dir = str(model_dir or DEFAULT_MODEL)
         self.tokenizer = AutoTokenizer.from_pretrained(
             model_dir, local_files_only=True, use_fast=True
@@ -145,17 +157,21 @@ class ModelRedactor:
     def _window_size(self):
         return MAX_LENGTH - self.tokenizer.num_special_tokens_to_add(pair=False)
 
-    def _score_windows(self, chunks):
-        """Logits for each chunk of content token ids, one CPU tensor per chunk.
+    def _score_windows(self, chunks, owners, sums, counts):
+        """Add each window's class scores into sums and counts.
 
-        Chunks are scored in batches of INFERENCE_BATCH_SIZE. They are sorted by
-        length first so a batch holds windows of similar length and pads little.
+        Chunks are sorted by length and scored batch_size at a time, so a batch
+        holds windows of similar length and pads little. Each window is added
+        before the next batch is built. A row slice is a view of that whole
+        batch tensor, so the slice is not stored.
         """
-        results = [None] * len(chunks)
+        if not chunks:
+            return
+        batch_size = _checked_batch_size(getattr(self, "batch_size", None))
         order = sorted(range(len(chunks)), key=lambda index: len(chunks[index]))
         pad_id = self.tokenizer.pad_token_id
-        for batch_start in range(0, len(order), INFERENCE_BATCH_SIZE):
-            batch = order[batch_start : batch_start + INFERENCE_BATCH_SIZE]
+        for batch_start in range(0, len(order), batch_size):
+            batch = order[batch_start : batch_start + batch_size]
             sequences = [self._window_inputs(chunks[index]) for index in batch]
             width = max(len(sequence) for sequence in sequences)
             input_ids = []
@@ -170,10 +186,16 @@ class ModelRedactor:
             }
             with torch.inference_mode():
                 logits = self.model(**inputs).logits.float().cpu()
-            for row, index in enumerate(batch):
-                # Position 0 is [CLS]; content tokens follow it.
-                results[index] = logits[row, 1 : 1 + len(chunks[index])]
-        return results
+                for row, index in enumerate(batch):
+                    # Position 0 is [CLS]; content tokens follow it.
+                    length = len(chunks[index])
+                    piece = logits[row, 1 : 1 + length]
+                    text_index, start = owners[index]
+                    sums[text_index][start : start + length] += piece
+                    counts[text_index][start : start + length] += 1
+                # The loop variable would keep a view of this batch alive.
+                del piece
+            del logits
 
     def _predict_many(self, token_id_lists):
         """Predicted label ids per text. Windows from all texts share batches."""
@@ -193,11 +215,7 @@ class ModelRedactor:
             torch.zeros(len(token_ids), dtype=torch.float32)
             for token_ids in token_id_lists
         ]
-        for (text_index, start), chunk, piece in zip(
-            owners, chunks, self._score_windows(chunks)
-        ):
-            sums[text_index][start : start + len(chunk)] += piece
-            counts[text_index][start : start + len(chunk)] += 1
+        self._score_windows(chunks, owners, sums, counts)
         predictions = []
         for total, count in zip(sums, counts):
             count = count.clamp(min=1).unsqueeze(1)

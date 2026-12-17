@@ -170,11 +170,11 @@ def predict_regex(text):
     return find_spans(text)
 
 
-def predict_model_factory(model_dir):
+def predict_model_factory(model_dir, batch_size=None):
     """Return a function that maps a list of texts to a list of span lists."""
     from pii_demo.model_redactor import ModelRedactor
 
-    redactor = ModelRedactor(model_dir)
+    redactor = ModelRedactor(model_dir, batch_size=batch_size)
     return redactor.find_spans_batch
 
 
@@ -204,19 +204,32 @@ def strip_details(report):
     return copied
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--split", default=str(ROOT / "data" / "test.jsonl"))
     parser.add_argument("--redactor", choices=["regex", "model"], default="regex")
     parser.add_argument("--model", default=str(ROOT / "models" / "pii-deberta"))
     parser.add_argument("--out", default=str(ROOT / "results" / "baseline_test.json"))
     parser.add_argument("--hard-out", default="")
-    args = parser.parse_args()
+    parser.add_argument(
+        "--batch-size",
+        type=int,
+        default=None,
+        help=(
+            "Windows per model forward pass. "
+            "Defaults to 16. Not verified on the saved model or on GPU."
+        ),
+    )
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
 
     if args.redactor == "regex":
         predict_batch = predict_regex_batch
     else:
-        predict_batch = predict_model_factory(args.model)
+        predict_batch = predict_model_factory(args.model, batch_size=args.batch_size)
 
     rows = load_jsonl(args.split)
     # Predict once and score the same spans with both match rules.

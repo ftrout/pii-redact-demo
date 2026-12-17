@@ -2,7 +2,6 @@
 
 import bisect
 import re
-from functools import lru_cache
 
 from pii_demo.regex_redactor import NAME_CUES, NAME_STOP, PATTERNS, TITLES
 from pii_demo.regex_redactor import _span_from_match
@@ -237,12 +236,11 @@ def _separator_between_digits(text, index):
 _WIDEN_PATTERNS = {"PHONE": PHONE_WIDEN, "ID_NUMBER": ID_WIDEN}
 
 
-@lru_cache(maxsize=8)
 def _widened_ranges(text, label):
     """Start and end offsets of every spaced phone or SSN value in the text.
 
-    The matches are found once per text and label, then looked up by position,
-    so widening many spans in a long text does not rescan it at every edge.
+    Only the integer offsets are returned. Callers pass those offsets down for
+    one widening call. Nothing here keeps the text.
     """
     starts = []
     ends = []
@@ -252,22 +250,34 @@ def _widened_ranges(text, label):
     return tuple(starts), tuple(ends)
 
 
-def _boundary_inside_widened_value(text, left, right, label):
+def _widen_lookups(text, labels):
+    """Offsets for each widen label in this text, computed once for the call."""
+    return {
+        label: _widened_ranges(text, label)
+        for label in labels
+        if label in _WIDEN_PATTERNS
+    }
+
+
+def _boundary_inside_widened_value(text, left, right, label, widened=None):
     """Whether this edge still sits inside a spaced phone or SSN value."""
     if label not in _WIDEN_PATTERNS:
         return False
-    starts, ends = _widened_ranges(text, label)
+    if widened is None or label not in widened:
+        starts, ends = _widened_ranges(text, label)
+    else:
+        starts, ends = widened[label]
     # finditer matches do not overlap, so only the last match starting at or
     # before left can contain this edge.
     index = bisect.bisect_right(starts, left) - 1
     return index >= 0 and right < ends[index]
 
 
-def _extends(text, left, right, label):
+def _extends(text, left, right, label, widened=None):
     """Whether the boundary between left and right still belongs to one value."""
     if _is_word_char(text[left], label) and _is_word_char(text[right], label):
         return True
-    if _boundary_inside_widened_value(text, left, right, label):
+    if _boundary_inside_widened_value(text, left, right, label, widened):
         return True
     if label not in SEPARATOR_LABELS:
         return False
@@ -363,15 +373,24 @@ def _extend_name_tokens(text, start, end):
     return start, end
 
 
-def expand_span(text, span):
-    """Widen a span that cuts through a word, so leftover letters or digits are included."""
+def expand_span(text, span, widened=None):
+    """Widen a span that cuts through a word, so leftover letters or digits are included.
+
+    widened maps a label to the phone or SSN offsets for this text. When it is
+    omitted, those offsets are computed once for this span, not once per edge.
+    """
     start = int(span["start"])
     end = int(span["end"])
     label = span["label"]
     original = (start, end)
-    while start > 0 and start < len(text) and _extends(text, start - 1, start, label):
+    if widened is None:
+        widened = _widen_lookups(text, (label,))
+    elif label in _WIDEN_PATTERNS and label not in widened:
+        widened = dict(widened)
+        widened[label] = _widened_ranges(text, label)
+    while start > 0 and start < len(text) and _extends(text, start - 1, start, label, widened):
         start -= 1
-    while end > 0 and end < len(text) and _extends(text, end - 1, end, label):
+    while end > 0 and end < len(text) and _extends(text, end - 1, end, label, widened):
         end += 1
     if label == "NAME":
         start, end = _extend_name_tokens(text, start, end)
@@ -383,7 +402,8 @@ def expand_span(text, span):
 
 
 def expand_spans(text, spans):
-    return [expand_span(text, span) for span in spans]
+    widened = _widen_lookups(text, {span["label"] for span in spans})
+    return [expand_span(text, span, widened) for span in spans]
 
 
 def _financial_keep(text, span, value):
@@ -479,12 +499,14 @@ def high_precision_spans(text, regex_found=None):
     """Keep regex emails, cards, SSNs, and cue or title names for the combined output.
 
     Pass regex_found when the caller already ran the regex redactor on this text,
-    so it is not run a second time. The spans are copied, not changed.
+    including an empty list when that pass found nothing. Cue and title names
+    are still scanned here, because they are not the regex redactor's NAME
+    hits. The caller's span dicts are not mutated. A kept card can be a new
+    dict trimmed to its Luhn-valid run.
     """
-    if regex_found is None:
-        regex_found = regex_spans(text)
+    found = regex_spans(text) if regex_found is None else regex_found
     kept = []
-    for span in regex_found:
+    for span in found:
         value = text[span["start"] : span["end"]]
         if span["label"] == "EMAIL":
             kept.append(dict(span))
