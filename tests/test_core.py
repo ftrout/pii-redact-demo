@@ -345,6 +345,95 @@ class ExpansionAndMergeTests(unittest.TestCase):
                     span = expand_span(text, span)
                     self.assertEqual(text[span["start"] : span["end"]], full)
 
+    def test_partial_particle_name_spans_grow_left_to_the_full_name(self):
+        # (text, partial model span, full name the span must cover)
+        cases = [
+            ("Seen by Ludwig van Beethoven today.", "van Beethoven", "Ludwig van Beethoven"),
+            ("Seen by Ludwig van Beethoven today.", "Beethoven", "Ludwig van Beethoven"),
+            ("Seen by Ludwig van Beethoven today.", "van", "Ludwig van Beethoven"),
+            (
+                "Patient Maria de la Cruz Vega arrived.",
+                "Cruz Vega",
+                "Maria de la Cruz Vega",
+            ),
+            (
+                "Patient Maria de la Cruz Vega arrived.",
+                "de la Cruz Vega",
+                "Maria de la Cruz Vega",
+            ),
+            ("Maria de la Cruz Vega arrived.", "Cruz Vega", "Maria de la Cruz Vega"),
+            ("Invoice for Jan van der Berg enclosed.", "Berg", "Jan van der Berg"),
+            (
+                "Invoice for Jan van der Berg enclosed.",
+                "van der Berg",
+                "Jan van der Berg",
+            ),
+            (
+                "Dr. Elena de la Rosa met Jean-Luc Picard yesterday.",
+                "la Rosa",
+                "Elena de la Rosa",
+            ),
+            ("Ursula von der Leyen spoke.", "von der Leyen", "Ursula von der Leyen"),
+            ("Ursula von der Leyen spoke.", "Leyen", "Ursula von der Leyen"),
+            ("Osama bin Laden spoke.", "Laden", "Osama bin Laden"),
+            ("ludwig van Beethoven wrote it.", "van Beethoven", "ludwig van Beethoven"),
+            (
+                "Please contact ludwig van beethoven today.",
+                "van beethoven",
+                "ludwig van beethoven",
+            ),
+            (
+                "invoice for jan van der berg enclosed.",
+                "berg",
+                "jan van der berg",
+            ),
+            (
+                "Patient maria de la cruz vega arrived.",
+                "la cruz vega",
+                "maria de la cruz vega",
+            ),
+        ]
+        for text, partial, full in cases:
+            with self.subTest(text=text, partial=partial):
+                start = text.index(partial)
+                span = {"start": start, "end": start + len(partial), "label": "NAME"}
+                widened = expand_span(text, span)
+                self.assertEqual(text[widened["start"] : widened["end"]], full)
+                self.assertEqual(expand_span(text, widened), widened)
+                redacted = redact_text(text, combine_spans(text, [span], find_spans(text)))
+                for word in full.split():
+                    self.assertNotIn(word, redacted.split())
+
+    def test_particle_led_spans_do_not_grow_into_conjunctions(self):
+        cases = [
+            ("met and van Beethoven today", "van Beethoven"),
+            ("met Anna and van Beethoven today", "van Beethoven"),
+            ("met Ludwig or van Beethoven today", "van Beethoven"),
+            ("seen by van Beethoven today", "van Beethoven"),
+            ("met with de la Cruz today", "de la Cruz"),
+        ]
+        for text, partial in cases:
+            with self.subTest(text=text):
+                start = text.index(partial)
+                span = {"start": start, "end": start + len(partial), "label": "NAME"}
+                widened = expand_span(text, span)
+                self.assertEqual(text[widened["start"] : widened["end"]], partial)
+
+    def test_lowercase_non_particle_spans_still_do_not_grow_left(self):
+        cases = [
+            ("met chen wei and gideon Fairweather today", "gideon Fairweather"),
+            ("talked to alpha and beta Smith today", "beta Smith"),
+            ("xx alpha beta gamma", "beta gamma"),
+            ("Seen Anna gideon Fairweather today", "gideon Fairweather"),
+        ]
+        for text, partial in cases:
+            with self.subTest(text=text):
+                start = text.index(partial)
+                span = {"start": start, "end": start + len(partial), "label": "NAME"}
+                for _ in range(3):
+                    span = expand_span(text, span)
+                    self.assertEqual(text[span["start"] : span["end"]], partial)
+
     def test_widening_a_widened_span_changes_nothing(self):
         rows = []
         for name in ("train_synthetic.jsonl", "hard_cases.jsonl"):

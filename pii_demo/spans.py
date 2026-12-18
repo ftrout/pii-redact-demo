@@ -364,9 +364,50 @@ def _capitalized_token_on_the_left(text, start):
     return token_start
 
 
-def _can_grow_left(text, start, words):
-    """A NAME span grows left from a capitalized first word or a single word."""
-    return words == 1 or (start < len(text) and text[start].isupper())
+# Lowercase words that join parts of a surname, as in "Ludwig van Beethoven".
+_SURNAME_PARTICLES = frozenset(
+    {
+        "al",
+        "bin",
+        "da",
+        "das",
+        "de",
+        "del",
+        "della",
+        "den",
+        "der",
+        "di",
+        "dos",
+        "du",
+        "ibn",
+        "la",
+        "le",
+        "st",
+        "ten",
+        "ter",
+        "van",
+        "von",
+    }
+)
+# Lowercase joining words that can sit left of a name and are not part of it.
+# Other common words are already in _LOWER_GIVEN_NAME_STOP.
+_LOWER_CONJUNCTIONS = frozenset({"and", "or", "nor", "but"})
+
+
+def _starts_with_particle(text, start, end):
+    """Whether text[start:end] begins with a lowercase surname particle."""
+    words = text[start:end].split()
+    return bool(words) and words[0] in _SURNAME_PARTICLES
+
+
+def _can_grow_left(text, start, end, words):
+    """A NAME span grows left from a capitalized first word, a single word, or
+    a lowercase surname particle, as in a partial span "van Beethoven"."""
+    return (
+        words == 1
+        or (start < len(text) and text[start].isupper())
+        or _starts_with_particle(text, start, end)
+    )
 
 
 def _extend_name_tokens(text, start, end):
@@ -376,7 +417,10 @@ def _extend_name_tokens(text, start, end):
     one lowercase given name can be added on the left, as in "gideon
     Fairweather" or "chen wei". A span of two or more words that starts with a
     lowercase word does not grow to the left, so lowercase words cannot chain
-    and a capitalized word in front of an absorbed given name stays out. These
+    and a capitalized word in front of an absorbed given name stays out. The
+    exception is a span that starts with a lowercase surname particle, which
+    keeps growing left through particles and into the name in front, but not
+    into a conjunction such as "and". These
     rules depend only on the span's own bounds, so applying them to their own
     result adds nothing.
     """
@@ -390,15 +434,23 @@ def _extend_name_tokens(text, start, end):
             break
         end = token_end
         words += 1
-    while words < MAX_NAME_WORDS and _can_grow_left(text, start, words):
+    while (
+        words < MAX_NAME_WORDS or _starts_with_particle(text, start, end)
+    ) and _can_grow_left(text, start, end, words):
         token_start = _capitalized_token_on_the_left(text, start)
         if token_start is None:
             break
         start = token_start
         words += 1
-    if words < MAX_NAME_WORDS and _can_grow_left(text, start, words):
+    if (
+        words < MAX_NAME_WORDS or _starts_with_particle(text, start, end)
+    ) and _can_grow_left(text, start, end, words):
         given_name = _lowercase_given_name_on_the_left(text, start)
-        if given_name is not None:
+        if given_name is not None and not (
+            words > 1
+            and text[start].islower()
+            and text[given_name:start].strip() in _LOWER_CONJUNCTIONS
+        ):
             start = given_name
     return start, end
 
