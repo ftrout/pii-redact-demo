@@ -25,7 +25,10 @@ ID_WIDEN = re.compile(
     r"(?<![\d])\d{3}[\s.\-/]+\d{2}[\s.\-/]+\d{4}(?![\d])"
 )
 _CAP_NAME = re.compile(r"[A-Z][A-Za-z]*(?:['-][A-Z][A-Za-z]*)*")
-_MAX_EXTRA_NAME_TOKENS = 2
+# Most words a NAME span may hold after widening, counting the words the
+# model or regex already found. Widening stops growing a name at this size, so
+# running it again on its own output changes nothing.
+MAX_NAME_WORDS = 4
 # Institutional words that sit beside a name and are not part of it.
 _CLINICAL_BOUNDARY_WORDS = frozenset(
     {
@@ -332,11 +335,97 @@ def _lowercase_given_name_on_the_left(text, start):
     return token_start
 
 
+def _word_count(text, start, end):
+    return len(text[start:end].split())
+
+
+def _capitalized_token_on_the_left(text, start):
+    """Start of a capitalized name token immediately left of start, if any."""
+    if start == 0 or text[start - 1] not in " \t":
+        return None
+    index = start - 1
+    while index >= 0 and text[index] in " \t":
+        index -= 1
+    if index < 0:
+        return None
+    token_start = index
+    while token_start >= 0 and (
+        text[token_start].isalpha()
+        or (
+            text[token_start] in "'-"
+            and token_start > 0
+            and text[token_start - 1].isalpha()
+        )
+    ):
+        token_start -= 1
+    token_start += 1
+    if _capitalized_name_end(text, token_start) != index + 1:
+        return None
+    return token_start
+
+
+# Lowercase words that join parts of a surname, as in "Ludwig van Beethoven".
+_SURNAME_PARTICLES = frozenset(
+    {
+        "al",
+        "bin",
+        "da",
+        "das",
+        "de",
+        "del",
+        "della",
+        "den",
+        "der",
+        "di",
+        "dos",
+        "du",
+        "ibn",
+        "la",
+        "le",
+        "st",
+        "ten",
+        "ter",
+        "van",
+        "von",
+    }
+)
+# Lowercase joining words that can sit left of a name and are not part of it.
+# Other common words are already in _LOWER_GIVEN_NAME_STOP.
+_LOWER_CONJUNCTIONS = frozenset({"and", "or", "nor", "but"})
+
+
+def _starts_with_particle(text, start, end):
+    """Whether text[start:end] begins with a lowercase surname particle."""
+    words = text[start:end].split()
+    return bool(words) and words[0] in _SURNAME_PARTICLES
+
+
+def _can_grow_left(text, start, end, words):
+    """A NAME span grows left from a capitalized first word, a single word, or
+    a lowercase surname particle, as in a partial span "van Beethoven"."""
+    return (
+        words == 1
+        or (start < len(text) and text[start].isupper())
+        or _starts_with_particle(text, start, end)
+    )
+
+
 def _extend_name_tokens(text, start, end):
-    """Grow a NAME span across adjacent capitalized tokens, not cue words."""
-    for _ in range(_MAX_EXTRA_NAME_TOKENS):
-        if end >= len(text) or text[end] not in " \t":
-            break
+    """Grow a NAME span across adjacent name tokens, up to MAX_NAME_WORDS words.
+
+    Capitalized tokens are added on the right first, then on the left. Last,
+    one lowercase given name can be added on the left, as in "gideon
+    Fairweather" or "chen wei". A span of two or more words that starts with a
+    lowercase word does not grow to the left, so lowercase words cannot chain
+    and a capitalized word in front of an absorbed given name stays out. The
+    exception is a span that starts with a lowercase surname particle, which
+    keeps growing left through particles and into the name in front, but not
+    into a conjunction such as "and". These
+    rules depend only on the span's own bounds, so applying them to their own
+    result adds nothing.
+    """
+    words = _word_count(text, start, end)
+    while words < MAX_NAME_WORDS and end < len(text) and text[end] in " \t":
         index = end
         while index < len(text) and text[index] in " \t":
             index += 1
@@ -344,37 +433,44 @@ def _extend_name_tokens(text, start, end):
         if token_end is None:
             break
         end = token_end
-    for _ in range(_MAX_EXTRA_NAME_TOKENS):
-        if start == 0 or text[start - 1] not in " \t":
-            break
-        index = start - 1
-        while index >= 0 and text[index] in " \t":
-            index -= 1
-        if index < 0:
-            break
-        token_start = index
-        while token_start >= 0 and (
-            text[token_start].isalpha()
-            or (
-                text[token_start] in "'-"
-                and token_start > 0
-                and text[token_start - 1].isalpha()
-            )
-        ):
-            token_start -= 1
-        token_start += 1
-        if _capitalized_name_end(text, token_start) != index + 1:
+        words += 1
+    while (
+        words < MAX_NAME_WORDS or _starts_with_particle(text, start, end)
+    ) and _can_grow_left(text, start, end, words):
+        token_start = _capitalized_token_on_the_left(text, start)
+        if token_start is None:
             break
         start = token_start
-    # One lowercase given name on the left only. The right side stays capitalized.
-    given_name = _lowercase_given_name_on_the_left(text, start)
-    if given_name is not None:
-        start = given_name
+        words += 1
+    if (
+        words < MAX_NAME_WORDS or _starts_with_particle(text, start, end)
+    ) and _can_grow_left(text, start, end, words):
+        given_name = _lowercase_given_name_on_the_left(text, start)
+        if given_name is not None and not (
+            words > 1
+            and text[start].islower()
+            and text[given_name:start].strip() in _LOWER_CONJUNCTIONS
+        ):
+            start = given_name
+    return start, end
+
+
+def _widen_once(text, start, end, label, widened):
+    while start > 0 and start < len(text) and _extends(text, start - 1, start, label, widened):
+        start -= 1
+    while end > 0 and end < len(text) and _extends(text, end - 1, end, label, widened):
+        end += 1
+    if label == "NAME":
+        start, end = _extend_name_tokens(text, start, end)
     return start, end
 
 
 def expand_span(text, span, widened=None):
     """Widen a span that cuts through a word, so leftover letters or digits are included.
+
+    A NAME span also grows across adjacent name tokens, up to MAX_NAME_WORDS
+    words. Widening repeats until the bounds stop changing, so widening an
+    already widened span returns it unchanged.
 
     widened maps a label to the phone or SSN offsets for this text. When it is
     omitted, those offsets are computed once for this span, not once per edge.
@@ -388,16 +484,16 @@ def expand_span(text, span, widened=None):
     elif label in _WIDEN_PATTERNS and label not in widened:
         widened = dict(widened)
         widened[label] = _widened_ranges(text, label)
-    while start > 0 and start < len(text) and _extends(text, start - 1, start, label, widened):
-        start -= 1
-    while end > 0 and end < len(text) and _extends(text, end - 1, end, label, widened):
-        end += 1
-    if label == "NAME":
-        start, end = _extend_name_tokens(text, start, end)
+    while True:
+        bounds = _widen_once(text, start, end, label, widened)
+        if bounds == (start, end):
+            break
+        start, end = bounds
     expanded = dict(span)
     expanded["start"] = start
     expanded["end"] = end
-    expanded["expanded"] = (start, end) != original
+    # Once widened, a span stays marked, so widening it again changes nothing.
+    expanded["expanded"] = bool(span.get("expanded")) or (start, end) != original
     return expanded
 
 

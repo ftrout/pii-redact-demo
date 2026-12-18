@@ -20,12 +20,18 @@ Scoring the regex redactor on the 25 committed hard cases (`data/hard_cases.json
 PYTHONPATH=. python3 scripts/evaluate.py --split data/hard_cases.jsonl --redactor regex --out /tmp/baseline_hard.json
 ```
 
-For the tests, the fine-tuned model, or the Gradio demo, install the pinned dependencies in a virtual environment as described in [Setup](#setup).
-
-The tests run without the dataset or the saved model; they need the installed dependencies, and the two tests that load `models/pii-deberta` are skipped when it is absent:
+The tests in `tests/test_core.py` cover the regex redactor, span widening and merging, window positions, and scoring. They are also standard-library only:
 
 ```bash
-PYTHONPATH=. .venv/bin/python -m pytest tests/test_redaction.py -v
+PYTHONPATH=. python3 -m unittest tests.test_core -v
+```
+
+For the remaining tests, the fine-tuned model, or the Gradio demo, install the pinned dependencies in a virtual environment as described in [Setup](#setup).
+
+`tests/test_redaction.py` needs PyTorch. It covers window stitching and batching with a stub model, and needs neither the dataset nor the saved model; the two tests that load `models/pii-deberta` are skipped when it is absent. Run both files with:
+
+```bash
+PYTHONPATH=. .venv/bin/python -m unittest tests.test_core tests.test_redaction -v
 ```
 
 The fine-tuned model and the Gradio demo need the saved model in `models/pii-deberta`, which is not in this repository. You get it by training (see Reproduce), which needs the ai4privacy data. That dataset is built locally under its own license and is not included (see License). The Gradio app loads the model on the first request, and without it every output panel shows a model-load error, including the regex panel.
@@ -141,9 +147,9 @@ curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
 
 ## Reproduce
 
-These steps assume the setup above and need the dataset download. Training needs an NVIDIA GPU with CUDA 13 (the recorded runs used an RTX 4090). Model evaluation can run on CPU, more slowly. `tests/test_redaction.py` checks span offsets, window coverage, merging, and regex behavior without the ai4privacy download or the saved model. Run the tests as shown in Quick start, or with unittest: `PYTHONPATH=. .venv/bin/python -m unittest tests.test_redaction -v`.
+These steps assume the setup above and need the dataset download. Training needs an NVIDIA GPU with CUDA 13 (the recorded runs used an RTX 4090). Model evaluation can run on CPU, more slowly. The tests need neither the ai4privacy download nor the saved model. Run them as shown in Quick start.
 
-GitHub Actions runs a gitleaks secret scan on every pull request and on every push to `master` (`.github/workflows/gitleaks.yml`).
+GitHub Actions runs two jobs on every pull request and on every push to `master`: a gitleaks secret scan (`.github/workflows/gitleaks.yml`), and the standard-library tests plus the two regex Quick start commands on the runner's own `python3` with no packages installed (`.github/workflows/stdlib-tests.yml`). The tests in `tests/test_redaction.py` need PyTorch and are not run in CI.
 
 ```bash
 cd ~/pii-redact-demo
@@ -184,7 +190,7 @@ Each evaluation also writes a `.misses.json` file next to its output, listing ev
 
 ## Inference
 
-The model reads long text in overlapping windows of 384 tokens, so the end of a long paste is still scored. Predicted spans that cut through a word are widened to the word boundary. The combined redactor keeps the model spans and adds high-precision regex matches for email addresses, card numbers that pass the Luhn check, and identifiers written as `###-##-####`. Overlapping spans are merged, and the redacted text replaces each kept span with its class tag.
+The model reads long text in overlapping windows of 384 tokens, so the end of a long paste is still scored. Predicted spans that cut through a word are widened to the word boundary. A NAME span also grows across adjacent name words, such as a missed surname or a lowercase given name, up to four words in total (`MAX_NAME_WORDS` in `pii_demo/spans.py`). Widening repeats until the span stops changing, so widening a span again, as `combine_spans` does after merging, leaves it as it was. The combined redactor keeps the model spans and adds high-precision regex matches for email addresses, card numbers that pass the Luhn check, and identifiers written as `###-##-####`. Overlapping spans are merged, and the redacted text replaces each kept span with its class tag.
 
 `ModelRedactor.find_spans_batch` scores windows from many texts in shared batches. The default batch is 16 windows. It was not measured on the saved model or on a GPU; `scripts/evaluate.py --batch-size` overrides it, and `ModelRedactor(..., batch_size=N)` does the same. Evaluation runs the redactor once per split and scores those predictions under both the lenient and the exact match rule.
 
