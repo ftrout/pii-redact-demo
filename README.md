@@ -38,7 +38,7 @@ The fine-tuned model and the Gradio demo need the saved model in `models/pii-deb
 
 ## Requirements
 
-- Python 3.14. `requirements.txt` pins the PyTorch CUDA 13.0 wheel for Python 3.14.
+- Python 3.14. `requirements.txt` pins the PyTorch CUDA 13.2 wheel for Python 3.14.
 - A virtual environment at `.venv`. Do not install packages into the system Python (see Setup).
 - An NVIDIA GPU with CUDA 13 for training. The recorded runs used an RTX 4090. `scripts/train.py` stops if CUDA is not available.
 - The regex-only path at the start of Quick start needs none of these beyond a Python 3 interpreter.
@@ -140,7 +140,7 @@ cd ~/pii-redact-demo
 python3 -m venv --without-pip .venv
 curl -fsSL https://bootstrap.pypa.io/get-pip.py -o /tmp/get-pip.py
 .venv/bin/python /tmp/get-pip.py
-.venv/bin/python -m pip install torch==2.13.0+cu130 --index-url https://download.pytorch.org/whl/cu130
+.venv/bin/python -m pip install torch==2.16.0+cu132 --index-url https://download.pytorch.org/whl/cu132
 .venv/bin/python -m pip install -r requirements.txt
 .venv/bin/python -c "import torch; print(torch.cuda.is_available(), torch.cuda.get_device_name(0))"
 ```
